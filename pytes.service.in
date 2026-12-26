@@ -3,6 +3,8 @@ Description=PYTES BMS REST Service
 After=network-online.target systemd-udev-settle.service
 Requires=systemd-udev-settle.service
 Wants=network-online.target
+StartLimitIntervalSec=0
+StartLimitBurst=0
 
 [Service]
 ExecStart=/opt/pytes/pytes_daemon
@@ -11,8 +13,6 @@ StandardOutput=inherit
 StandardError=inherit
 Restart=always
 RestartSec=5
-StartLimitIntervalSec=0
-StartLimitBurst=0
 User=$ENV{USER}
 
 [Install]

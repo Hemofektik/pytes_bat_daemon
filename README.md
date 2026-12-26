@@ -42,7 +42,23 @@ make -j4
 
 ## Configuration
 
-Update the REST server port or the device paths for the Pytes BMS UART interface in the [pytes.cfg](pytes.cfg) to your needs.
+Update the REST server settings and the serial device path(s) for the Pytes BMS UART interface in [pytes.cfg](pytes.cfg) (installed to `/opt/pytes/pytes.cfg`).
+
+- **REST bind address (`rest.address`)**: Defaults to `"0.0.0.0"` so the daemon binds cleanly at boot even before Wi-Fi or DHCP assigns a static IP address (avoiding `bind: Cannot assign requested address` restart loops).
+- **Persistent serial device paths (`serial_adapter.device_paths`)**: When running multiple USB-serial devices or daemons on the same host, pin `device_paths` to the adapter's persistent `/dev/serial/by-id/...` symlink instead of `/dev/ttyUSB0` / `/dev/ttyUSB1`. This prevents port renumbering across reboots and avoids boot-time baud-rate collisions between services probing the same `ttyUSB*` ports simultaneously. Find your adapter's ID with:
+  ```
+  ls -l /dev/serial/by-id/
+  ```
+  Then set `device_paths` in `/opt/pytes/pytes.cfg`, for example:
+  ```
+  device_paths : ["/dev/serial/by-id/usb-FTDI_FT232R_USB_UART_<SERIAL>-if00-port0"]
+  ```
+
+### Serial communication & robustness
+
+- During startup probing, incoming chunks are accumulated in a buffer so a `PYTES>` sentinel split across reads is still detected.
+- Before each `pwr` query, stale unread bytes in the serial receive buffer are drained.
+- Telemetry framing searches for `Command completed successfully` strictly after the latest `@` start token and retries up to 3 times on transient timeouts before resetting the adapter.
 
 ## Running as a service/daemon
 
@@ -51,9 +67,12 @@ Once compilation has been completed successfully run the following commands in t
 ```
 sudo make install
 sudo ldconfig
+sudo systemctl daemon-reload
 sudo systemctl enable pytes
 sudo systemctl start pytes
 ```
+
+Note: `pytes.service` places `StartLimitIntervalSec=0` and `StartLimitBurst=0` in the `[Unit]` section so systemd allows unlimited restarts on failure without logging unknown-key warnings.
 
 # Home Assistant Integration
 

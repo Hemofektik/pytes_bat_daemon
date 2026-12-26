@@ -32,7 +32,7 @@ SerialAdapter::SerialAdapter(const Config& config)
 
             serialPort.Write("\n"); // request default answer
             std::this_thread::sleep_for(200ms);
-            std::string readData;
+            std::string totalReadData;
             auto const timeout{1000ms};
             auto const stepDuration{100ms};
             auto waitedFor{0ms};
@@ -40,8 +40,10 @@ SerialAdapter::SerialAdapter(const Config& config)
             {
                 if(serialPort.Available()) 
                 {
+                    std::string readData;
                     serialPort.Read(readData);
-                    if(readData.find(sentinel) != std::string::npos) 
+                    totalReadData.append(readData);
+                    if(totalReadData.find(sentinel) != std::string::npos) 
                     {
                         found = true;
                         activeDevicePath = path;
@@ -87,7 +89,6 @@ SerialAdapter::~SerialAdapter()
 
 std::string SerialAdapter::readRawPowerTelemetry()
 {
-    std::string const sentinel{"PYTES>"};
     char const messageStartToken{'@'};
     std::string_view const messageEndToken{"Command completed successfully"};
     int const maxRetries{3};
@@ -96,6 +97,13 @@ std::string SerialAdapter::readRawPowerTelemetry()
     {
         try
         {
+            // Flush any stale unread data from the serial port before sending command
+            while(serialPort.Available())
+            {
+                std::string discardData;
+                serialPort.Read(discardData);
+            }
+
             serialPort.Write("\npwr\n");
             std::this_thread::sleep_for(200ms);
 
@@ -119,21 +127,20 @@ std::string SerialAdapter::readRawPowerTelemetry()
                 totalReadData.append(readData);
                 
                 // Check if we found the start token
-                if(!foundStartToken && totalReadData.find_last_of(messageStartToken) != std::string::npos)
+                auto const start{totalReadData.find_last_of(messageStartToken)};
+                if(!foundStartToken && start != std::string::npos)
                 {
                     foundStartToken = true;
                     startTime = std::chrono::steady_clock::now();
                 }
                 
-                // If we found the start token, check for end token
-                if(foundStartToken)
+                // If we found the start token, check for end token after it
+                if(foundStartToken && start != std::string::npos)
                 {
-                    if(totalReadData.rfind(messageEndToken) != std::string::npos)
+                    auto const end{totalReadData.find(messageEndToken, start + 1)};
+                    if(end != std::string::npos && end > start)
                     {
-                        // Found both tokens, extract and return
-                        auto const start{totalReadData.find_last_of(messageStartToken)};
-                        auto const end{totalReadData.rfind(messageEndToken)};
-                        
+                        // Found both tokens in order, extract and return
                         return totalReadData.substr(start + 1, end - start - 1);
                     }
                     
